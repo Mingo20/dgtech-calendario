@@ -280,9 +280,36 @@
     document.addEventListener('visibilitychange', function () { if (!document.hidden) cargar(); });
   }
 
+  /* ---------------- Bridge: acciones de otras aplicaciones ---------------- */
+  function consumirPuente() {
+    if (!window.DTBRIDGE) return Promise.resolve();
+    return window.DTBRIDGE.bandeja('calendario').then(function (r) {
+      var eventos = (r && r.eventos) || [];
+      if (!eventos.length) return;
+      var tareas = eventos
+        .filter(function (e) { return e.topic === 'accion:crear_evento'; })
+        .map(function (e) {
+          var p = e.payload || {};
+          return D.calendario.crear({
+            titulo: p.titulo || 'Compromiso',
+            inicio: p.inicio || new Date().toISOString(),
+            lugar: p.lugar || '',
+            notas: p.contexto ? 'Origen: ' + (p.contexto.source || 'otra app') : 'Desde el Bridge',
+            app: (p.contexto && p.contexto.source) || 'bridge',
+            categoria: 'trabajo',
+          });
+        });
+      return Promise.all(tareas).then(function () {
+        if (tareas.length) { cargar(); aviso(tareas.length + ' compromiso(s) recibido(s) del sistema'); }
+      });
+    }).catch(function () { /* si el Bridge no responde, la agenda sigue igual */ });
+  }
+
   cablear();
   cargar();
   estado();
+  consumirPuente();
+  setInterval(consumirPuente, 60000);
   setInterval(function () {
     if (!D) return;
     D.calendario.revisarRecordatorios().then(function (n) { if (n && n.length) aviso('Recordatorio: ' + n[0].titulo); });
